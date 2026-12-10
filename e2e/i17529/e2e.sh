@@ -1,0 +1,111 @@
+#!/bin/bash
+# Issue 17529 e2e round 2.
+# 1. Receive: the Linux host on 31220 copies a PNG every 45 s. A macOS controller, first 1.5.5 and then the PR build,
+#    logs what lands on its pasteboard and pastes it into an NSTextView and into TextEdit.
+# 2. Send: the PR build connects in turn to three Linux hosts (master, 227cef355, PR head) and copies a screenshot,
+#    a valid TIFF with a broken PNG, and a TIFF and a PNG of different size in separate items. The hosts log what they offer.
+set -u
+SECRET=$1; T=$2; OUT=$3
+D=$(cd "$(dirname "$0")" && pwd)
+mkdir -p "$OUT"
+HOSTPW=$(sed -n 2p "$SECRET")
+echo "$(sed -n 1p "$SECRET") i17529-host.test" | sudo tee -a /etc/hosts >/dev/null
+ts() { python3 -c 'import datetime; print(datetime.datetime.now(datetime.timezone.utc).strftime("%H:%M:%S.%f")[:-3])'; }
+log() { echo "$(ts) $*" | tee -a "$OUT/timeline.txt"; }
+pb() {
+  osascript -l JavaScript -e '
+ObjC.import("AppKit");
+var p = $.NSPasteboard.generalPasteboard, items = p.pasteboardItems, r = ["items=" + items.count];
+for (var i = 0; i < items.count; i++) {
+  var t = items.objectAtIndex(i).types, a = [];
+  for (var j = 0; j < t.count; j++) a.push(t.objectAtIndex(j).js);
+  r.push("[" + a.join(",") + "]");
+}
+r.push("NSImage objects=" + p.readObjectsForClassesOptions($([$.NSImage]), $({})).count);
+r.join(" ")' 2>&1
+}
+tvpaste() {
+  osascript -l JavaScript -e '
+ObjC.import("AppKit");
+$.NSApplication.sharedApplication;
+var tv = $.NSTextView.alloc.initWithFrame($.NSMakeRect(0, 0, 400, 400));
+tv.setRichText(true); tv.setImportsGraphics(true);
+tv.readSelectionFromPasteboard($.NSPasteboard.generalPasteboard);
+"NSTextView paste: attachments=" + (tv.textStorage.string.js.split("￼").length - 1)' 2>&1
+}
+change() { osascript -l JavaScript -e 'ObjC.import("AppKit"); $.NSPasteboard.generalPasteboard.changeCount' 2>&1; }
+has_image() { osascript -l JavaScript -e 'ObjC.import("AppKit"); var p=$.NSPasteboard.generalPasteboard; (p.availableTypeFromArray($(["public.png","public.tiff"])).isNil() ? "no" : "yes")' 2>&1; }
+wait_image() {
+  local last end c
+  last=$(change); end=$((SECONDS + 150))
+  while [ $SECONDS -lt $end ]; do
+    c=$(change)
+    if [ "$c" != "$last" ]; then
+      last=$c; sleep 1
+      [ "$(has_image)" = yes ] && return 0
+    fi
+    sleep 0.5
+  done
+  return 1
+}
+textedit_paste() {
+  open -a TextEdit
+  sleep 4
+  osascript -e 'tell application "System Events" to keystroke "v" using command down' 2>&1
+  sleep 4
+  screencapture -x "$OUT/$1-textedit.png" 2>/dev/null || true
+  killall TextEdit 2>/dev/null
+  sleep 2
+}
+
+C="$HOME/Library/Preferences/com.carriez.RustDesk"
+mkdir -p "$C"
+printf "[options]\ncustom-rendezvous-server = '127.0.0.1:1'\nenable-lan-discovery = 'N'\n" > "$C/RustDesk2.toml"
+printf "[options]\nenable-check-update = 'N'\n" > "$C/RustDesk_local.toml"
+
+receive() {
+  local name=$1 app=$2
+  log "== receive, $name: connect to the copying host"
+  printf "before-$name" | pbcopy
+  "$T/$app/RustDesk.app/Contents/MacOS/RustDesk" --connect "i17529-host.test:31220" --password "$HOSTPW" > "$OUT/rustdesk-recv-$name.log" 2>&1 &
+  sleep 30
+  screencapture -x "$OUT/recv-$name-session.png" 2>/dev/null || true
+  if wait_image; then
+    log "   $name received an image: $(pb)"
+    log "   $name $(tvpaste)"
+    textedit_paste "recv-$name"
+    log "   $name TextEdit paste: see recv-$name-textedit.png"
+  else
+    log "   $name: no image within 150 s"
+  fi
+  pkill -f "$app/RustDesk.app/Contents/MacOS/RustDesk"
+  sleep 5
+}
+
+send() {
+  local host=$1 port=$2
+  log "== send to host $host"
+  printf "before-$host" | pbcopy
+  "$T/pr/RustDesk.app/Contents/MacOS/RustDesk" --connect "i17529-host.test:$port" --password "$HOSTPW" > "$OUT/rustdesk-send-$host.log" 2>&1 &
+  sleep 30
+  screencapture -x "$OUT/send-$host-session.png" 2>/dev/null || true
+  log "   a: screenshot"
+  screencapture -c -x -R 100,100,320,200
+  log "      pasteboard: $(pb)"
+  sleep 12
+  log "   b: $(osascript -l JavaScript "$D/craft.js" broken 2>&1)"
+  log "      pasteboard: $(pb)"
+  sleep 12
+  log "   c: $(osascript -l JavaScript "$D/craft.js" split 2>&1)"
+  log "      pasteboard: $(pb)"
+  sleep 12
+  pkill -f pr/RustDesk.app/Contents/MacOS/RustDesk
+  sleep 5
+}
+
+receive base rel
+receive fix pr
+send master 31218
+send prev 31221
+send head 31219
+log done
