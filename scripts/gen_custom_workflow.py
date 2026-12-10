@@ -162,3 +162,30 @@ body = (
 
 OUT.write_text(body, encoding="utf-8")
 print(f"written {OUT} ({len(body)} bytes, {body.count(chr(10))} lines)")
+
+# ---------- 同时裁剪 bridge workflow：只需要 Flutter 3.22.3 的 bridge ----------
+BRIDGE_SRC = REPO / ".github/workflows/bridge.yml"
+BRIDGE_OUT = REPO / ".github/workflows/bridge-custom.yml"
+if BRIDGE_SRC.exists():
+    bt = BRIDGE_SRC.read_text(encoding="utf-8")
+    bt = bt.replace(
+        "name: Build flutter-rust-bridge\n",
+        'name: "Build flutter-rust-bridge (custom 3.22.3 only)"\n',
+        1,
+    )
+    bt, n = re.subn(
+        r"\n          # Dedicated bridge for the Flutter 3\.44 builds.*?\n            \},?\n",
+        "\n",
+        bt,
+        flags=re.S,
+    )
+    BRIDGE_OUT.write_text(bt, encoding="utf-8")
+    print(f"written {BRIDGE_OUT} (removed {n} flutter-3.44 bridge entry)")
+
+    # custom-build.yml 指向裁剪版 bridge
+    body2 = OUT.read_text(encoding="utf-8").replace(
+        "uses: ./.github/workflows/bridge.yml",
+        "uses: ./.github/workflows/bridge-custom.yml",
+    )
+    OUT.write_text(body2, encoding="utf-8")
+    print("custom-build.yml -> bridge-custom.yml")

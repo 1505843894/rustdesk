@@ -118,7 +118,7 @@ jobs:
 
   generate-bridge:
     needs: [validate-update-metadata-keys]
-    uses: ./.github/workflows/bridge.yml
+    uses: ./.github/workflows/bridge-custom.yml
     with:
       use-cache: ${{ !inputs.upload-artifact }}
 
