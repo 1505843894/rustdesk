@@ -33,6 +33,14 @@ tv.setRichText(true); tv.setImportsGraphics(true);
 tv.readSelectionFromPasteboard($.NSPasteboard.generalPasteboard);
 "NSTextView paste: attachments=" + (tv.textStorage.string.js.split("￼").length - 1)' 2>&1
 }
+tiff() {
+  osascript -l JavaScript -e '
+ObjC.import("AppKit");
+var p = $.NSPasteboard.generalPasteboard, d = p.dataForType("public.tiff"), t = p.types, a = [];
+for (var j = 0; j < t.count; j++) a.push(t.objectAtIndex(j).js);
+var r = d.isNil() ? null : $.NSBitmapImageRep.imageRepWithData(d);
+"pasteboard types: " + a.join(",") + "; dataForType(public.tiff): " + (d.isNil() ? "nil" : (r.isNil() ? "undecodable" : r.pixelsWide + "x" + r.pixelsHigh))' 2>&1
+}
 change() { osascript -l JavaScript -e 'ObjC.import("AppKit"); $.NSPasteboard.generalPasteboard.changeCount' 2>&1; }
 has_image() { osascript -l JavaScript -e 'ObjC.import("AppKit"); var p=$.NSPasteboard.generalPasteboard; (p.availableTypeFromArray($(["public.png","public.tiff"])).isNil() ? "no" : "yes")' 2>&1; }
 wait_image() {
@@ -73,6 +81,7 @@ receive() {
   if wait_image; then
     log "   $name received an image: $(pb)"
     log "   $name $(tvpaste)"
+    log "   $name $(tiff)"
     textedit_paste "recv-$name"
     log "   $name TextEdit paste: see recv-$name-textedit.png"
   else
