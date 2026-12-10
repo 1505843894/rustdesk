@@ -1299,6 +1299,11 @@ pub fn get_api_server(api: String, custom: String) -> String {
 }
 
 fn get_api_server_(api: String, custom: String) -> String {
+    // 自建版：账号 / 设备列表 / 地址簿 API 固定指向自建服务端。
+    // 留空则使用内置值；用户在设置里手动填写仍以用户为准。
+    if api.is_empty() {
+        return "https://rdapi.766544.xyz".to_owned();
+    }
     #[cfg(windows)]
     if let Ok(lic) = crate::platform::windows::get_license_from_exe_name() {
         if !lic.api.is_empty() {
