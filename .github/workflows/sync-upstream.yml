@@ -1,0 +1,80 @@
+name: Sync Upstream RustDesk
+
+# 每天拉取上游 rustdesk/rustdesk 最新 master，重置后重新应用全部定制
+# （内置中转节点、禁用更新检查、精简构建流水线），再触发一次构建。
+on:
+  schedule:
+    - cron: "0 20 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: sync-upstream
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout fork
+        uses: actions/checkout@v4
+        with:
+          ref: master
+          fetch-depth: 0
+          token: ${{ secrets.GH_PAT }}
+          submodules: false
+
+      - name: Backup custom files
+        run: |
+          cp -r scripts /tmp/custom-scripts
+          cp .github/workflows/sync-upstream.yml /tmp/sync-upstream.yml
+
+      - name: Configure git
+        run: |
+          git config user.name "rustdesk-custom-sync"
+          git config user.email "custom-sync@users.noreply.github.com"
+          git remote add upstream https://github.com/rustdesk/rustdesk.git 2>/dev/null || true
+
+      - name: Check upstream for new commits
+        id: fetch
+        run: |
+          git fetch --depth=1 upstream master
+          NEW=$(git rev-parse FETCH_HEAD)
+          OLD=$(git rev-parse HEAD)
+          echo "old=$OLD"
+          echo "new=$NEW"
+          if [ "$NEW" = "$OLD" ]; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "上游无更新，跳过"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Reset to upstream master
+        if: steps.fetch.outputs.changed == 'true'
+        run: |
+          git reset --hard FETCH_HEAD
+          mkdir -p scripts
+          cp -r /tmp/custom-scripts/. scripts/
+          chmod +x scripts/apply-custom.sh
+          cp /tmp/sync-upstream.yml .github/workflows/sync-upstream.yml
+
+      - name: Re-apply private server customization
+        if: steps.fetch.outputs.changed == 'true'
+        run: bash scripts/apply-custom.sh
+
+      - name: Commit and push
+        if: steps.fetch.outputs.changed == 'true'
+        run: |
+          git add -A
+          git commit -m "custom: sync upstream $(git rev-parse --short FETCH_HEAD) and re-apply private relay build"
+          git push --force origin HEAD:master
+
+      - name: Trigger custom build
+        if: steps.fetch.outputs.changed == 'true'
+        run: gh workflow run custom-build.yml --repo "${{ github.repository }}" --ref master
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT }}

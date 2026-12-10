@@ -1184,8 +1184,13 @@ fn process_software_update_check_response(bytes: Bytes) -> ResultType<()> {
 
 // No need to check `danger_accept_invalid_cert` for now.
 // Because the url is always `https://api.rustdesk.com/version/latest`.
+/// 自建中继版：禁用官方版本检查。
+/// 否则客户端会提示升级到官方发行版，升级后内置中继节点即丢失。
+#[allow(unreachable_code)]
 #[tokio::main(flavor = "current_thread")]
 pub async fn do_check_software_update() -> hbb_common::ResultType<()> {
+    clear_software_update_url();
+    return Ok(());
     let (request, url) =
         hbb_common::version_check_request(hbb_common::VER_TYPE_RUSTDESK_CLIENT.to_string());
     let proxy_conf = Config::get_socks();
