@@ -75,9 +75,18 @@ win = re.sub(r"\n  # .*?(?=\n      - name: Collect portable installer)", "\n", w
 win += """      - name: Collect portable installer
         shell: bash
         run: |
-          ls -la libs/portable/ || true
-          SRC_EXE=$(ls libs/portable/rustdesk-*-install.exe 2>/dev/null | head -1)
-          if [ -z "$SRC_EXE" ]; then echo "portable installer not found"; exit 1; fi
+          ls -la ./SignOutput/ || true
+          # 上游把所有产物 mv 到 ./SignOutput/rustdesk-<ver>-<arch>.exe；sciter 变体带 -sciter 后缀，排除
+          SRC_EXE=$(ls ./SignOutput/rustdesk-*.exe 2>/dev/null | grep -v -- '-sciter' | head -1)
+          if [ -z "$SRC_EXE" ]; then
+            SRC_EXE=$(ls ./target/release/rustdesk-portable-packer.exe ./target/release/rustdesk.exe 2>/dev/null | head -1)
+          fi
+          if [ -z "$SRC_EXE" ]; then
+            echo "windows exe not found, listing candidates:"
+            find . -maxdepth 4 -name "*.exe" -not -path "./packer-template/*" 2>/dev/null | head -30
+            exit 1
+          fi
+          echo "using: $SRC_EXE"
           cp "$SRC_EXE" "rustdesk-custom-windows-x86_64.exe"
           ls -l rustdesk-custom-windows-x86_64.exe
 
